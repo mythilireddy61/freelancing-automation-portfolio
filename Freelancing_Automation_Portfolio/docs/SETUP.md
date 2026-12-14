@@ -1,0 +1,10 @@
+# Installation (use a separate demo spreadsheet first)
+
+1. Follow the setup documents in 01-job-hunter and 02-lead-finder. Create tabs Smart Jobs and Business Leads using the corresponding dummy CSV headers. Use your own Google Sheets and test only dummy records initially.
+2. In the job hunter spreadsheet add AI Proposals using examples/ai-proposals.csv. Create a separate Apps Script project with Proposal.gs and its Gemini.gs. Add Script Properties SPREADSHEET_ID, GEMINI_API_KEY and optionally GEMINI_MODEL (use a model available within your free quota). Run generateProposals. Set only selected IDs Pending.
+3. In the Lead Finder script project add CRM.gs. Ensure its SPREADSHEET_ID and REPORT_EMAIL properties are configured. Run setupCRM, importLeadsToCRM, repairCRMDates, createCRMDashboard. Enter a real Last_Contact only after actual contact. Run activateCRMAutomation once to attach the edit trigger. Configure dailyCRMReport at a time after the lead search. Manual run will send to your configured report email only.
+4. In the lead finder spreadsheet add AI Outreach using examples/ai-outreach.csv. Add Outreach.gs and its Gemini.gs to the lead finder script project (do not duplicate the helper in one Apps Script project). Configure GEMINI_API_KEY and optionally GEMINI_MODEL there. Run generateClientOutreach on selected Pending clients, maximum 3 attempts per run.
+5. Review and test each function; set time-driven triggers only once. For examples: Jobs 8–9 AM, Proposals 10–11 AM, Leads 1–2 PM, CRM 6–7 PM, Outreach 7–8 PM Asia/Kolkata. Set spreadsheet and script timezones consistently; scheduling is approximate.
+6. The AI functions transmit selected public listing text to Gemini. Do not send confidential or personal contact information. Check provider terms, free quota and current model availability. Review AI output before manual outreach or submitting bids.
+
+Templates are not exact exports from live accounts. Do not overwrite working production scripts without backups and testing.

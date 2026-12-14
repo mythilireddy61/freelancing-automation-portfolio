@@ -1,0 +1,2 @@
+Job_ID,Job_Title,Description,Min_Budget,Max_Budget,Currency,Apply_Link,Matched_Skills,Job_Score,Beginner_Friendly,Scam_Risk,Risk_Reason
+DEMO001,Excel report demo,Dummy portfolio example,1000,2000,INR,https://example.com,excel,60,Unknown,Demo,Not a real listing

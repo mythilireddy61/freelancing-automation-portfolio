@@ -1,0 +1,471 @@
+{
+  "name": "Smart Freelance Job Hunter V2",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "id": "b564f9b8-2c74-47b3-8207-24e12184455d",
+      "name": "Daily 8AM Scheduler"
+    },
+    {
+      "parameters": {
+        "jsCode": "const skills = [\n  \"Excel automation\",\n  \"Excel data entry\",\n  \"Google Sheets automation\",\n  \"Python Excel\",\n  \"Website development\",\n  \"HTML CSS\",\n  \"WordPress\",\n  \"n8n automation\",\n  \"Business automation\",\n  \"PDF to Excel\"\n];\n\nreturn skills.map(skill => ({\n  json: {\n    search_query: skill\n  }\n}));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "id": "96766fde-da61-46d2-951a-0dd267da755c",
+      "name": "Generate Skill Search Queries"
+    },
+    {
+      "parameters": {
+        "url": "https://www.freelancer.com/api/projects/0.1/projects/active/",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "query",
+              "value": "={{ $json.search_query }}"
+            },
+            {
+              "name": "limit",
+              "value": "20"
+            },
+            {
+              "name": "sort_field",
+              "value": "time_updated"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        448,
+        0
+      ],
+      "id": "01d2d838-18a2-4be7-870b-c17be35b0b58",
+      "name": "Fetch Freelance Projects"
+    },
+    {
+      "parameters": {
+        "jsCode": "const projects = $input.all().flatMap(item =>\n  item.json.result?.projects || []\n);\n\n// Remove duplicate jobs\nconst unique = [...new Map(\n  projects.filter(p => p.id).map(p => [p.id, p])\n).values()];\n\nconst skills = [\n  \"excel\", \"spreadsheet\", \"google sheets\",\n  \"data entry\", \"openpyxl\", \"vba\",\n  \"website\", \"html\", \"css\", \"wordpress\",\n  \"n8n\", \"automation\", \"workflow\",\n  \"business automation\", \"report generation\",\n  \"pdf to excel\"\n];\n\nconst scamWords = [\n  \"registration fee\", \"security deposit\",\n  \"upfront payment required\",\n  \"refundable deposit\", \"pay to start\",\n  \"prepaid task\", \"activation fee\",\n  \"recharge task\"\n];\n\nconst beginnerWords = [\n  \"beginner\", \"simple\", \"basic\",\n  \"entry level\", \"small project\",\n  \"easy task\", \"no experience\"\n];\n\nreturn unique.map(p => {\n  const text = `${p.title || \"\"} ${\n    p.preview_description || \"\"\n  }`.toLowerCase();\n\n  const matched = skills.filter(s => text.includes(s));\n  const risks = scamWords.filter(s => text.includes(s));\n  const beginner = beginnerWords.some(s => text.includes(s));\n\n  const score = Math.min(\n    100,\n    matched.length * 20 + (beginner ? 20 : 0)\n  );\n\n  return {\n    json: {\n      Job_ID: p.id,\n      Job_Title: p.title,\n      Description: p.preview_description,\n      Min_Budget: p.budget?.minimum,\n      Max_Budget: p.budget?.maximum,\n      Currency: p.currency?.code,\n      Apply_Link: `https://www.freelancer.com/projects/${p.seo_url}`,\n      Matched_Skills: matched.join(\", \"),\n      Job_Score: score,\n      Beginner_Friendly: beginner ? \"Likely\" : \"Unknown\",\n      Scam_Risk: risks.length ? \"Suspicious\" : \"No keyword flags\",\n      Risk_Reason: risks.join(\", \")\n    }\n  };\n\n}).filter(item =>\n  item.json.Job_Score >= 20 &&\n  item.json.Scam_Risk !== \"Suspicious\"\n).sort((a, b) =>\n  b.json.Job_Score - a.json.Job_Score\n);"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ],
+      "id": "2ca3b8e4-d764-4342-99d5-db267c54c403",
+      "name": "Filter, Score and Deduplicate Jobs",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Smart Jobs",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        944,
+        0
+      ],
+      "id": "a5acccb4-e8ad-47d7-9ccb-f57db15c8f48",
+      "name": "Read Previously Saved Jobs",
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "sendTo": "you@example.com",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.message }}",
+        "options": {},
+        "emailType": "html"
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        2240,
+        0
+      ],
+      "id": "c6ae139e-2072-4e7b-9ae1-4f6c2f10fc82",
+      "name": "Generate Daily Email Report"
+    },
+    {
+      "parameters": {
+        "jsCode": "const currentJobs = $('Filter, Score and Deduplicate Jobs')\n  .all()\n  .filter(item => item.json.Job_ID != null);\n\nconst savedIds = new Set(\n  $input.all()\n    .filter(item => item.json.Job_ID != null)\n    .map(item => String(item.json.Job_ID))\n);\n\nconst newJobs = currentJobs.filter(item =>\n  !savedIds.has(String(item.json.Job_ID))\n);\n\nif (newJobs.length === 0) {\n  return [{\n    json: {\n      Has_New_Jobs: false\n    }\n  }];\n}\n\nreturn newJobs.map(item => ({\n  json: {\n    ...item.json,\n    Has_New_Jobs: true\n  }\n}));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1168,
+        0
+      ],
+      "id": "eb0039bb-8f71-4888-90ae-4695d22acda4",
+      "name": "Identify New Job Opportunities1"
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Smart Jobs",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Job_ID": "={{ $json.Job_ID }}",
+            "Job_Title": "={{ $json.Job_Title }}",
+            "Description": "={{ $json.Description }}",
+            "Min_Budget": "={{ $json.Min_Budget }}",
+            "Max_Budget": "={{ $json.Max_Budget }}",
+            "Currency": "={{ $json.Currency }}",
+            "Apply_Link": "={{ $json.Apply_Link }}",
+            "Matched_Skills": "={{ $json.Matched_Skills }}",
+            "Job_Score": "={{ $json.Job_Score }}",
+            "Beginner_Friendly": "={{ $json.Beginner_Friendly }}",
+            "Scam_Risk": "={{ $json.Scam_Risk }}",
+            "Risk_Reason": "={{ $json.Risk_Reason }}"
+          },
+          "matchingColumns": [
+            "Job_ID"
+          ],
+          "schema": [
+            {
+              "id": "Job_ID",
+              "displayName": "Job_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Job_Title",
+              "displayName": "Job_Title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Description",
+              "displayName": "Description",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Min_Budget",
+              "displayName": "Min_Budget",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Max_Budget",
+              "displayName": "Max_Budget",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Currency",
+              "displayName": "Currency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Apply_Link",
+              "displayName": "Apply_Link",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Matched_Skills",
+              "displayName": "Matched_Skills",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Job_Score",
+              "displayName": "Job_Score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Beginner_Friendly",
+              "displayName": "Beginner_Friendly",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Scam_Risk",
+              "displayName": "Scam_Risk",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Risk_Reason",
+              "displayName": "Risk_Reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1648,
+        -48
+      ],
+      "id": "45ea833a-a660-40bb-99a2-9721d5f76e8c",
+      "name": "Save New Jobs to Google Sheets1"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "fb841edd-8a87-41bf-955d-62002f796bc3",
+              "leftValue": "={{ $json.Has_New_Jobs }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1392,
+        0
+      ],
+      "id": "a7dc5a33-d2cc-4c61-96db-08c51b28d516",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "jsCode": "const jobs = $input.all()\n  .map(i => i.json)\n  .filter(j => j.Job_ID != null);\n\njobs.sort((a, b) =>\n  Number(b.Job_Score) - Number(a.Job_Score)\n);\n\nconst esc = v => String(v ?? \"Not specified\")\n  .replace(/&/g, \"&amp;\")\n  .replace(/</g, \"&lt;\")\n  .replace(/>/g, \"&gt;\")\n  .replace(/\"/g, \"&quot;\")\n  .replace(/'/g, \"&#39;\");\n\nconst cards = jobs.slice(0, 15).map((j, i) => `\n<div style=\"background:white;border:1px solid #ddd;\npadding:20px;margin:15px 0;border-radius:12px;\">\n\n<h3 style=\"color:#172554;\">\n${i+1}. ${esc(j.Job_Title)}\n</h3>\n\n<p><b>Budget:</b> ${esc(j.Min_Budget)} -\n${esc(j.Max_Budget)} ${esc(j.Currency)}</p>\n\n<p><b>Relevance Score:</b>\n${esc(j.Job_Score)}/100</p>\n\n<p><b>Skills:</b> ${esc(j.Matched_Skills)}</p>\n\n<p><b>Beginner Friendly:</b>\n${esc(j.Beginner_Friendly)}</p>\n\n<p><b>Scam Check:</b> ${esc(j.Scam_Risk)}</p>\n\n<p><b>Description:</b> ${esc(j.Description)}</p>\n\n<a href=\"${esc(j.Apply_Link)}\"\nstyle=\"background:#2563eb;color:white;\npadding:10px 20px;border-radius:6px;\ntext-decoration:none;display:inline-block;\">\nView Project\n</a>\n</div>\n`).join(\"\");\n\nconst message = `\n<div style=\"font-family:Arial;background:#f1f5f9;\npadding:20px;color:#1e293b;\">\n\n<div style=\"background:#172554;color:white;\npadding:25px;border-radius:12px;\">\n<h1>Smart Freelance Hunter</h1>\n<p>Your Daily Career Opportunities</p>\n</div>\n\n<h2>New Opportunities: ${jobs.length}</h2>\n\n${jobs.length ? cards : `\n<div style=\"background:white;padding:25px;\nborder-radius:12px;\">\n<h2>No New Jobs Today</h2>\n<p>No new matching opportunities found.\nYour scheduled job search completed.</p>\n</div>`}\n\n<div style=\"background:#fff7ed;padding:20px;\nborder-radius:10px;margin-top:20px;\">\n<h3>Safety Reminder</h3>\n<p>Verify client reviews and platform fees.</p>\n<p>Never pay registration fees or security deposits.</p>\n<p>Keyword checks do not guarantee legitimacy.\nPlatform commissions or upfront fees may apply.</p>\n</div>\n\n<p style=\"text-align:center;color:#64748b;\">\nPowered by n8n | Smart Freelance Hunter V2\n</p>\n</div>`;\n\nreturn [{\n  json: {\n    subject: jobs.length\n      ? `Daily Smart Report | ${jobs.length} New Jobs`\n      : \"Daily Smart Report | No New Jobs\",\n    message\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        48
+      ],
+      "id": "fb1e0fb6-7a35-4717-897d-165bb8f92ef1",
+      "name": "Generate Daily Email Report2"
+    }
+  ],
+  "connections": {
+    "Daily 8AM Scheduler": {
+      "main": [
+        [
+          {
+            "node": "Generate Skill Search Queries",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Skill Search Queries": {
+      "main": [
+        [
+          {
+            "node": "Fetch Freelance Projects",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Freelance Projects": {
+      "main": [
+        [
+          {
+            "node": "Filter, Score and Deduplicate Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter, Score and Deduplicate Jobs": {
+      "main": [
+        [
+          {
+            "node": "Read Previously Saved Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Previously Saved Jobs": {
+      "main": [
+        [
+          {
+            "node": "Identify New Job Opportunities1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Identify New Job Opportunities1": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save New Jobs to Google Sheets1": {
+      "main": [
+        [
+          {
+            "node": "Generate Daily Email Report2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Save New Jobs to Google Sheets1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Generate Daily Email Report2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Daily Email Report2": {
+      "main": [
+        [
+          {
+            "node": "Generate Daily Email Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "timezone": "Asia/Kolkata",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "nodeGroups": [],
+  "tags": []
+}
